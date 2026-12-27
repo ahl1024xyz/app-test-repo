@@ -29,9 +29,13 @@ apt.exe install <package>
 apt.exe remove <package>
 apt.exe list [pattern]
 apt.exe list --installed [pattern]
+apt.exe repo add <name> <url>
 ```
 
-Configure repository indexes in `C:\dpkg\apt\sources.list` or set
+Add a repository with `apt.exe repo add stable https://<GitHub-user>.github.io/app-test-repo`.
+This writes `repo.json` under `C:\dpkg\apt\`; then run `apt.exe update`.
+
+Alternatively, configure repository indexes in `C:\dpkg\apt\sources.list` or set
 `APT_SOURCES` to another file. Each non-empty line is one Debian `Packages`
 or `Packages.gz` URL. A repository base URL is also accepted; APT derives
 `dists/stable/main/binary-amd64/Packages.gz`.

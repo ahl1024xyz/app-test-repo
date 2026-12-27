@@ -816,6 +816,102 @@ static int apt_remove(const char *name) {
     return update_installed(NULL, name);
 }
 
+static int apt_repo_add(const char *name, const char *url) {
+    const char *path = repo_json_path();
+    char temp_path[MAX_VALUE];
+    char *contents = NULL;
+    char *last;
+    FILE *in = fopen(path, "rb");
+    FILE *out;
+    long length = 0;
+    int has_entries = 0;
+
+    if (!name[0] || !url[0] || strchr(name, '\r') || strchr(name, '\n') ||
+        strchr(url, '\r') || strchr(url, '\n')) {
+        fprintf(stderr, "error: repository name and URL must be non-empty single-line values\n");
+        return 0;
+    }
+    if (in) {
+        fseek(in, 0, SEEK_END);
+        length = ftell(in);
+        rewind(in);
+        contents = (char *)calloc((size_t)length + 1, 1);
+        if (!contents) {
+            fclose(in);
+            fprintf(stderr, "error: cannot allocate repository configuration\n");
+            return 0;
+        }
+        if (fread(contents, 1, (size_t)length, in) != (size_t)length && ferror(in)) {
+            fclose(in);
+            free(contents);
+            fprintf(stderr, "error: cannot read %s\n", path);
+            return 0;
+        }
+        fclose(in);
+    } else {
+        contents = (char *)calloc(3, 1);
+        if (!contents) return 0;
+        strcpy(contents, "[]");
+        length = 2;
+    }
+
+    while (length > 0 && isspace((unsigned char)contents[length - 1])) contents[--length] = '\0';
+    if (length < 2 || contents[0] != '[' || contents[length - 1] != ']') {
+        fprintf(stderr, "error: %s must contain a JSON array\n", path);
+        free(contents);
+        return 0;
+    }
+    last = contents + length - 1;
+    for (char *cursor = contents; (cursor = strchr(cursor, '{')) != NULL && cursor < last;) {
+        char *end = json_object_end(cursor);
+        char existing_name[128] = "";
+        if (!end || end >= last) {
+            fprintf(stderr, "error: malformed repository JSON object\n");
+            free(contents);
+            return 0;
+        }
+        *end = '\0';
+        json_field_value(cursor, "name", existing_name, sizeof(existing_name));
+        *end = '}';
+        if (existing_name[0] && !stricmp(existing_name, name)) {
+            fprintf(stderr, "error: repository already exists: %s\n", name);
+            free(contents);
+            return 0;
+        }
+        cursor = end + 1;
+        has_entries = 1;
+    }
+
+    snprintf(temp_path, sizeof(temp_path), "%s.tmp", path);
+    out = fopen(temp_path, "w");
+    if (!out) {
+        free(contents);
+        fprintf(stderr, "error: cannot write %s\n", temp_path);
+        return 0;
+    }
+    last = contents + length - 1;
+    *last = '\0';
+    fputs(contents, out);
+    if (has_entries) fputs(",\n", out);
+    fputs("  {\"name\":", out);
+    json_write_string(out, name);
+    fputs(",\"url\":", out);
+    json_write_string(out, url);
+    fputs(",\"enabled\":true}\n]\n", out);
+    if (fclose(out) != 0) {
+        free(contents);
+        fprintf(stderr, "error: failed writing %s\n", temp_path);
+        return 0;
+    }
+    free(contents);
+    if (!MoveFileExA(temp_path, path, MOVEFILE_REPLACE_EXISTING)) {
+        fprintf(stderr, "error: cannot replace %s\n", path);
+        return 0;
+    }
+    printf("Added repository %s\n", name);
+    return 1;
+}
+
 static int list_installed(const char *pattern) {
     FILE *f = fopen(installed_json_path(), "rb");
     char *contents;
@@ -865,6 +961,7 @@ static void print_help(void) {
     printf("  apt remove <package>\n");
     printf("  apt list [pattern]\n");
     printf("  apt list --installed [pattern]\n");
+    printf("  apt repo add <name> <url>\n");
     printf("\nSources file: %s\n", sources_file());
 }
 
@@ -883,6 +980,12 @@ int main(int argc, char **argv) {
     if (!stricmp(argv[1], "remove") || !stricmp(argv[1], "uninstall")) {
         if (argc < 3) return fprintf(stderr, "error: package name required\n"), 1;
         return apt_remove(argv[2]) ? 0 : 1;
+    }
+    if (!stricmp(argv[1], "repo")) {
+        if (argc == 5 && !stricmp(argv[2], "add"))
+            return apt_repo_add(argv[3], argv[4]) ? 0 : 1;
+        fprintf(stderr, "usage: apt repo add <name> <url>\n");
+        return 1;
     }
     if (!stricmp(argv[1], "list")) {
         if (argc > 2 && !stricmp(argv[2], "--installed"))
