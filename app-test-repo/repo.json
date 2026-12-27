@@ -1,0 +1,7 @@
+[
+  {
+    "name": "app-test-repo",
+    "url": "https://raw.githubusercontent.com/<OWNER>/app-test-repo/main",
+    "enabled": true
+  }
+]

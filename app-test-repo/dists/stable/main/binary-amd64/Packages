@@ -1,0 +1,6 @@
+Package: hello-dpkg
+Version: 1.0.0
+Architecture: all
+Description: A small test package for dpkg-for-windows
+Filename: pool/main/h/hello-dpkg/hello-dpkg_1.0.0_all.deb
+
