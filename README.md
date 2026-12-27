@@ -24,6 +24,7 @@ dpkg.exe -r <package-name>
 dpkg.exe -l [pattern]
 dpkg.exe -s <package-name>
 apt.exe update
+apt.exe clean
 apt.exe search <pattern>
 apt.exe install <package>
 apt.exe remove <package>
@@ -34,6 +35,9 @@ apt.exe repo add <name> <url>
 
 Add a repository with `apt.exe repo add stable https://<GitHub-user>.github.io/app-test-repo`.
 This writes `repo.json` under `C:\dpkg\apt\`; then run `apt.exe update`.
+Run `apt.exe clean` to remove downloaded `.deb` files and cached package indexes.
+It preserves installed files, package status, repository settings, and source
+configuration; run `apt.exe update` to download indexes again.
 
 Alternatively, configure repository indexes in `C:\dpkg\apt\sources.list` or set
 `APT_SOURCES` to another file. Each non-empty line is one Debian `Packages`

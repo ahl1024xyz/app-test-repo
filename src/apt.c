@@ -953,9 +953,87 @@ static int list_installed(const char *pattern) {
     return count > 0 || !pattern;
 }
 
+static int same_path(const char *left, const char *right) {
+    char full_left[MAX_VALUE], full_right[MAX_VALUE];
+    if (!_fullpath(full_left, left, sizeof(full_left)) ||
+        !_fullpath(full_right, right, sizeof(full_right))) return 0;
+    slash(full_left);
+    slash(full_right);
+    return !_stricmp(full_left, full_right);
+}
+
+static int clean_cache_pattern(const char *pattern, unsigned long long *removed_bytes,
+                               unsigned int *removed_files) {
+    char search_path[MAX_VALUE], file_path[MAX_VALUE];
+    WIN32_FIND_DATAA fd;
+    HANDLE h;
+    int ok = 1;
+    path_join(search_path, sizeof(search_path), lists_dir(), pattern);
+    h = FindFirstFileA(search_path, &fd);
+    if (h == INVALID_HANDLE_VALUE) {
+        DWORD error = GetLastError();
+        return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
+    }
+    do {
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        if (!path_join(file_path, sizeof(file_path), lists_dir(), fd.cFileName)) {
+            fprintf(stderr, "error: cache path is too long\n");
+            ok = 0;
+            continue;
+        }
+        if (!DeleteFileA(file_path)) {
+            fprintf(stderr, "error: cannot delete %s (Windows error %lu)\n",
+                    file_path, GetLastError());
+            ok = 0;
+            continue;
+        }
+        *removed_bytes += ((unsigned long long)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
+        (*removed_files)++;
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+    return ok;
+}
+
+static int apt_clean(void) {
+    unsigned long long removed_bytes = 0;
+    unsigned int removed_files = 0;
+    int ok = 1;
+    const char *package_index = list_json_path();
+    if (same_path(package_index, repo_json_path()) ||
+        same_path(package_index, installed_json_path()) ||
+        same_path(package_index, sources_file())) {
+        fprintf(stderr, "error: APT_LIST_JSON points to a configuration file; refusing to remove it\n");
+        return 0;
+    }
+    ok &= clean_cache_pattern("*.deb", &removed_bytes, &removed_files);
+    ok &= clean_cache_pattern("Packages.*", &removed_bytes, &removed_files);
+    ok &= clean_cache_pattern("*.pkg", &removed_bytes, &removed_files);
+    if (file_exists(package_index)) {
+        WIN32_FILE_ATTRIBUTE_DATA attributes;
+        if (!GetFileAttributesExA(package_index, GetFileExInfoStandard, &attributes)) {
+            fprintf(stderr, "error: cannot read cache file information for %s\n", package_index);
+            ok = 0;
+        } else if (!DeleteFileA(package_index)) {
+            fprintf(stderr, "error: cannot delete %s (Windows error %lu)\n",
+                    package_index, GetLastError());
+            ok = 0;
+        } else {
+            removed_bytes += ((unsigned long long)attributes.nFileSizeHigh << 32) |
+                             attributes.nFileSizeLow;
+            removed_files++;
+        }
+    }
+    if (ok) {
+        printf("Removed %u cached files (%.2f MiB). Installed packages and repository settings were kept.\n",
+               removed_files, (double)removed_bytes / (1024.0 * 1024.0));
+    }
+    return ok;
+}
+
 static void print_help(void) {
     printf("Usage:\n");
     printf("  apt update\n");
+    printf("  apt clean\n");
     printf("  apt search <pattern>\n");
     printf("  apt install <package>\n");
     printf("  apt remove <package>\n");
@@ -972,6 +1050,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     if (!stricmp(argv[1], "update")) return update_all() ? 0 : 1;
+    if (!stricmp(argv[1], "clean")) return apt_clean() ? 0 : 1;
     if (!stricmp(argv[1], "search")) return search(argc > 2 ? argv[2] : NULL) ? 0 : 1;
     if (!stricmp(argv[1], "install")) {
         if (argc < 3) return fprintf(stderr, "error: package name required\n"), 1;
